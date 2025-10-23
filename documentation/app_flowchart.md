@@ -1,14 +1,21 @@
 flowchart TD
-  Start[Landing Page]
-  SignUpPage[Sign Up Page]
-  SignInPage[Sign In Page]
-  AuthAPI[Authentication API Endpoint]
-  DashboardPage[Dashboard Page]
-  Start -->|Select Sign Up| SignUpPage
-  Start -->|Select Sign In| SignInPage
-  SignUpPage -->|Submit Credentials| AuthAPI
-  SignInPage -->|Submit Credentials| AuthAPI
-  AuthAPI -->|Success| DashboardPage
-  AuthAPI -->|Error| SignUpPage
-  AuthAPI -->|Error| SignInPage
-  DashboardPage -->|Click Logout| Start
+  Start[Launch App] --> AuthCheck{User Authenticated?}
+  AuthCheck -- No --> Login[Login Signup]
+  AuthCheck -- Yes --> RoleCheck{User Role?}
+  RoleCheck -- Admin --> AdminDashboard[Admin Dashboard]
+  RoleCheck -- Supervisor --> SupervisorDashboard[Supervisor Dashboard]
+  RoleCheck -- Technician --> TechnicianDashboard[Technician Dashboard]
+  RoleCheck -- Viewer --> ViewerDashboard[Viewer Dashboard]
+  AdminDashboard --> ManageMasterData[Master Data Management]
+  AdminDashboard --> BuildForms[Dynamic Form Builder]
+  AdminDashboard --> ConfigureTickets[Ticketing Configuration]
+  SupervisorDashboard --> ViewTickets[View Assign Tickets]
+  ViewTickets --> AssignTicket[Assign Ticket]
+  AssignTicket --> ViewAssignedTickets[View Assigned Tickets]
+  TechnicianDashboard --> ViewAssignedTickets
+  ViewAssignedTickets --> FillForm[Fill Out Checklist]
+  FillForm --> SubmitForm[Submit Form]
+  SubmitForm --> SupervisorReview{Supervisor Reviews?}
+  SupervisorReview -- Approve --> GeneratePDF[Jobcard PDF Generation]
+  SupervisorReview -- Reject --> ViewAssignedTickets
+  GeneratePDF --> End[Return to Dashboard]

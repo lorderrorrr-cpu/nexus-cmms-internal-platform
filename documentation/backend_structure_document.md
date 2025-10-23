@@ -1,179 +1,282 @@
-# Backend Structure Document
-
-This document outlines the backend architecture, hosting, and infrastructure for the **codeguide-starter** project. It uses plain language so anyone can understand how the backend is set up and how it supports the application.
+# Nexus CMMS Backend Structure Document
 
 ## 1. Backend Architecture
 
-- **Framework and Design Pattern**
-  - We use **Next.js API Routes** to handle all server-side logic. These routes live alongside the frontend code in the same repository, making development and deployment simpler.
-  - The backend follows a **layered pattern**:
-    1. **API Layer**: Receives requests (login, registration, data fetch).  
-    2. **Service Layer**: Contains the core business logic (user validation, password hashing).  
-    3. **Data Access Layer**: Talks to the database via a simple ORM (e.g., Prisma or TypeORM).
+This section describes how the Nexus CMMS backend is organized, how it scales, and why it’s easy to maintain.
 
-- **Scalability**
-  - Stateless API routes can scale horizontally—new instances can spin up on demand.  
-  - We can add caching or a message queue (e.g., Redis or RabbitMQ) without changing the core code.
+**Overall Design**
 
-- **Maintainability**
-  - Code for each feature is grouped by route (authentication, dashboard).  
-  - A service layer separates complex logic from request handling.
+- The backend lives alongside the frontend in a single Next.js codebase, using **Next.js API Routes** to expose server-side functionality.  
+- We follow a layered pattern:
+  1. **API Layer**: Handles incoming HTTP requests, authentication, and maps to business logic.  
+  2. **Business Logic Layer**: Implements core workflow (ticket scheduling, approvals, PDF generation).  
+  3. **Data Access Layer**: Interacts with the database via **Drizzle ORM**, ensuring type safety.
 
-- **Performance**
-  - Lightweight Node.js handlers keep response times low.  
-  - Future use of database connection pooling and Redis for caching repeated queries.
+**Scalability**
+
+- Serverless functions on **Vercel** auto-scale based on demand—no manual provisioning.  
+- The PostgreSQL database runs in a Docker container that can be upgraded or cloned for read replicas.  
+
+**Maintainability**
+
+- Everything is written in **TypeScript**, so types flow from database to API to UI.  
+- A clear folder structure (`/app/api/`, `/db/schema/`, `/components/`) keeps concerns separated.  
+
+**Performance**
+
+- Static assets and API responses are cached on Vercel’s edge network (global CDN).  
+- Drizzle ORM uses prepared statements and connection pooling to optimize database queries.  
+
+---
 
 ## 2. Database Management
 
-- **Database Choice**
-  - We recommend **PostgreSQL** for structured data and reliable transactions.  
-  - In-memory caching can be added later with **Redis** for session tokens or frequently read data.
+**Technology**
 
-- **Data Storage and Access**
-  - Use an ORM like **Prisma** or **TypeORM** to map JavaScript/TypeScript objects to database tables.
-  - Connection pooling ensures efficient use of database connections under load.
-  - Migrations track schema changes over time, keeping development, staging, and production in sync.
+- Primary database: **PostgreSQL** (relational SQL database).  
+- ORM: **Drizzle ORM** for type-safe schema definitions, queries, and migrations.  
 
-- **Data Practices**
-  - Passwords are never stored in plain text—they are salted and hashed with **bcrypt** before saving.
-  - All outgoing data is typed and validated to prevent malformed records.
+**Data Organization**
+
+- Core entities (Users, Roles, Locations, Assets, Tickets, Checklists) are stored in dedicated tables with foreign-key relationships.  
+- Dynamic forms are stored as JSON definitions, enabling flexible checklist schemas.  
+
+**Access Patterns**
+
+- Read-heavy operations (dashboards, reports) use optimized SELECT queries and can leverage materialized views if needed.  
+- Write operations (ticket creation, form submissions) run within transactions to guarantee consistency.  
+
+**Best Practices**
+
+- Migrations are versioned alongside code in `/db/migrations`.  
+- Backups are scheduled nightly using native PostgreSQL tools (`pg_dump`).  
+
+---
 
 ## 3. Database Schema
 
-### Human-Readable Format
+Below is a human-readable overview of the main tables. Following that is a sample SQL schema for PostgreSQL.
 
-- **Users**
-  - **id**: Unique identifier  
-  - **email**: User’s email address (unique)  
-  - **password_hash**: Securely hashed password  
-  - **created_at**: Account creation timestamp
+**Human-Readable Schema**
 
-- **Sessions**
-  - **id**: Unique session record  
-  - **user_id**: Links to a user  
-  - **token**: Random string for authentication  
-  - **expires_at**: When the token stops working  
-  - **created_at**: When the session was created
+- **Users**: Stores user accounts, emails, hashed passwords, and basic profile info.  
+- **Roles**: Defines possible roles (Admin, Supervisor, Technician, Viewer).  
+- **UserRoles**: Maps Users to Roles (many-to-many).  
+- **Locations**: Physical sites or facilities where maintenance occurs.  
+- **AssetCategories**: Classification of assets (e.g., servers, UPS, AC units).  
+- **Assets**: Individual equipment items, linked to a Location and Category.  
+- **Tickets**: Maintenance work orders (type = PM or CM), status, assigned user, SLA info.  
+- **PMSchedules**: Definitions for recurring preventive-maintenance schedules.  
+- **ChecklistTemplates**: JSON definitions of form fields for each ticket type.  
+- **ChecklistSubmissions**: Filled-out form data, photos, GPS coordinates, signatures.  
+- **AuditLogs**: Records every critical action (who did what and when).  
 
-- **DashboardItems** *(optional for dynamic data)*
-  - **id**: Unique record  
-  - **title**: Item title  
-  - **content**: Item details  
-  - **created_at**: When the item was added
+**Sample PostgreSQL Schema**
 
-### SQL Schema (PostgreSQL)
 ```sql
--- Users table
+-- Users and Roles
 CREATE TABLE users (
   id SERIAL PRIMARY KEY,
-  email VARCHAR(255) UNIQUE NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT now()
+  email TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  name TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
 );
 
--- Sessions table
-CREATE TABLE sessions (
+CREATE TABLE roles (
   id SERIAL PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL
+);
+
+CREATE TABLE user_roles (
   user_id INT REFERENCES users(id) ON DELETE CASCADE,
-  token VARCHAR(255) UNIQUE NOT NULL,
-  expires_at TIMESTAMPTZ NOT NULL,
+  role_id INT REFERENCES roles(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, role_id)
+);
+
+-- Master Data
+CREATE TABLE locations (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  address TEXT,
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- Dashboard items table
-CREATE TABLE dashboard_items (
+CREATE TABLE asset_categories (
   id SERIAL PRIMARY KEY,
-  title TEXT NOT NULL,
-  content TEXT,
+  name TEXT UNIQUE NOT NULL,
+  description TEXT
+);
+
+CREATE TABLE assets (
+  id SERIAL PRIMARY KEY,
+  location_id INT REFERENCES locations(id),
+  category_id INT REFERENCES asset_categories(id),
+  serial_number TEXT UNIQUE,
+  description TEXT,
+  installed_at DATE
+);
+
+-- Ticketing
+CREATE TABLE tickets (
+  id SERIAL PRIMARY KEY,
+  type TEXT CHECK (type IN ('PM','CM')) NOT NULL,
+  asset_id INT REFERENCES assets(id),
+  assigned_to INT REFERENCES users(id),
+  status TEXT NOT NULL,
+  scheduled_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE pm_schedules (
+  id SERIAL PRIMARY KEY,
+  asset_id INT REFERENCES assets(id),
+  interval_days INT NOT NULL,
+  next_run TIMESTAMPTZ
+);
+
+-- Dynamic Forms
+CREATE TABLE checklist_templates (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  definition JSONB NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE checklist_submissions (
+  id SERIAL PRIMARY KEY,
+  ticket_id INT REFERENCES tickets(id),
+  template_id INT REFERENCES checklist_templates(id),
+  responses JSONB,
+  submitted_by INT REFERENCES users(id),
+  submitted_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- Audit Trail
+CREATE TABLE audit_logs (
+  id SERIAL PRIMARY KEY,
+  user_id INT REFERENCES users(id),
+  action TEXT NOT NULL,
+  entity TEXT,
+  entity_id INT,
+  timestamp TIMESTAMPTZ DEFAULT now(),
+  details JSONB
 );
 ```  
 
+---
+
 ## 4. API Design and Endpoints
 
-- **Approach**: We follow a **RESTful** style, grouping related endpoints under `/api` directories.
+The backend exposes a RESTful API via Next.js API Routes. All endpoints live under `/app/api/` and use HTTP methods to indicate their purpose.
 
-- **Key Endpoints**
-  - `POST /api/auth/register`  
-    • Accepts `{ email, password }`  
-    • Creates a new user and issues a session token  
-  - `POST /api/auth/login`  
-    • Accepts `{ email, password }`  
-    • Verifies credentials and returns a session token  
-  - `POST /api/auth/logout`  
-    • Invalidates the session token on the server  
-  - `GET /api/dashboard/data`  
-    • Requires a valid session  
-    • Returns user-specific data or dashboard items  
+**Authentication**
 
-- **Communication**
-  - Frontend sends JSON requests; backend replies with JSON and appropriate HTTP status codes.  
-  - Protected routes check for a valid session token (in cookies or Authorization header).
+- **POST** `/api/auth/signup` — Create a new user account.  
+- **POST** `/api/auth/signin` — Verify credentials and return a session token.  
+- **POST** `/api/auth/signout` — Invalidate the session.
+
+**User & Role Management**
+
+- **GET** `/api/users` — List all users (Admin only).  
+- **GET** `/api/users/:id` — Fetch a single user’s profile.  
+- **PUT** `/api/users/:id` — Update user details or roles.  
+- **DELETE** `/api/users/:id` — Remove a user.
+
+**Master Data (Locations, Assets, Categories)**
+
+- **CRUD** `/api/locations`, `/api/assets`, `/api/asset-categories` — Standard create, read, update, delete operations.  
+
+**Ticketing & Scheduling**
+
+- **GET** `/api/tickets` — List tickets, filterable by status, type, assignee.  
+- **POST** `/api/tickets` — Create a new CM ticket or a PM run.  
+- **PUT** `/api/tickets/:id` — Update status or assignment.  
+- **DELETE** `/api/tickets/:id` — Cancel a ticket.  
+- **POST** `/api/pm-schedules` — Define or update recurring schedules.  
+
+**Dynamic Forms**
+
+- **GET** `/api/checklist-templates` — List form definitions.  
+- **POST** `/api/checklist-templates` — Create a new form schema.  
+- **GET** `/api/checklist-submissions?ticketId=123` — Fetch filled forms.  
+- **POST** `/api/checklist-submissions` — Submit a filled-out form.
+
+**Jobcard PDF Engine**
+
+- **GET** `/api/tickets/:id/jobcard` — Generates and returns a PDF of the completed ticket.
+
+**Analytics & Reporting**
+
+- **GET** `/api/reports/slas` — Returns SLA compliance metrics.  
+- **GET** `/api/reports/asset-failures` — Returns failure rates and trends.  
+- **GET** `/api/reports/export` — Streams an Excel file based on filters.
+
+Each endpoint is protected by middleware that checks authentication tokens and user roles before proceeding.
+
+---
 
 ## 5. Hosting Solutions
 
-- **Cloud Provider**:  
-  - **Vercel** (recommended) offers seamless Next.js deployments, auto-scaling, and built-in CDN.  
-  - Alternatively, **Netlify** or any Node.js-capable host will work.
+- **Application**: Deployed on **Vercel**.  
+  - Serverless functions for API Routes.  
+  - Built-in global CDN for static assets and edge caching.  
+  - Automatic CI/CD from GitHub pushes.
 
-- **Benefits**
-  - **Reliability**: Global servers and failover across regions.  
-  - **Scalability**: Auto-scale serverless functions based on traffic.  
-  - **Cost-Effectiveness**: Pay-per-use model means low cost for small projects.
+- **Database**: Runs in a **Docker** container, which can be hosted on any container-friendly service (e.g., AWS ECS, DigitalOcean).  
+
+**Benefits**
+
+- **Reliability**: Vercel ensures 99.99% uptime for functions and assets.  
+- **Scalability**: Auto-scaling on demand with no manual server management.  
+- **Cost-Effectiveness**: Pay per usage on Vercel and minimal overhead for a single Docker container.
+
+---
 
 ## 6. Infrastructure Components
 
-- **Load Balancer**
-  - Provided by the hosting platform—distributes API requests across function instances.
+- **Load Balancing**: Handled by Vercel’s edge network, which routes requests to the nearest region.  
+- **CDN**: All static assets (JS, CSS, images) are served from Vercel’s globally distributed CDN nodes.  
+- **Caching**:
+  - **Edge Cache**: API responses and page assets.  
+  - **In-App**: Optional Redis layer (not in initial launch) for session caching or job queue states.  
+- **Containerization**: PostgreSQL in Docker ensures identical dev, staging, and prod environments.  
+- **CI/CD Pipeline**: GitHub & Vercel integration automatically builds, tests, and deploys on merge.
 
-- **CDN (Content Delivery Network)**
-  - Vercel’s global edge network caches static assets (CSS, JS, images) for faster page loads.
-
-- **Caching**
-  - **Redis** (optional) for session storage or caching dashboard queries to reduce database load.
-
-- **Object Storage**
-  - For file uploads or backups, integrate with AWS S3 or similar services.
-
-- **Message Queue**
-  - In future, use **RabbitMQ** or **Kafka** for background tasks (e.g., email notifications).
+---
 
 ## 7. Security Measures
 
-- **Authentication & Authorization**
-  - Passwords hashed with **bcrypt** and salted.  
-  - Session tokens stored in secure, HttpOnly cookies or Authorization headers.  
-  - Protected endpoints verify tokens before proceeding.
+- **Authentication**: Custom, type-safe system (`better-auth`) built on JWT or encrypted sessions.  
+- **Authorization**: Role-Based Access Control (RBAC) enforced via middleware on every API route.  
+- **Input Validation**: All API payloads validated with a schema library (e.g., Zod) to prevent malformed data.  
+- **Encryption**:
+  - **In Transit**: TLS everywhere (HTTPS).  
+  - **At Rest**: Rely on host’s disk encryption or managed database encryption.  
+- **Rate Limiting & Throttling**: Protects critical endpoints from abuse.  
+- **Audit Trail**: Every change logged in `audit_logs` for forensic and compliance needs.
 
-- **Data Encryption**
-  - **HTTPS/TLS** encrypts data in transit.  
-  - Database connections use SSL to encrypt data between the app and the database.
-
-- **Input Validation**
-  - Every incoming request is validated (e.g., valid email format, password length) to prevent SQL injection or other attacks.
-
-- **Web Security Best Practices**
-  - Enable **CORS** policies to limit allowed origins.  
-  - Use **CSRF tokens** or same-site cookies to prevent cross-site requests.  
-  - Set secure headers with **Helmet** or a similar middleware.
+---
 
 ## 8. Monitoring and Maintenance
 
-- **Performance Monitoring**
-  - Integrate **Sentry** or **LogRocket** for real-time crash reporting and performance tracing.  
-  - Use Vercel’s built-in analytics to track request latencies and error rates.
+- **Logging**: Structured logs from Next.js functions sent to Vercel’s log stream or external services (Logflare).  
+- **Error Tracking**: Integrate **Sentry** to capture runtime exceptions and performance issues.  
+- **Performance Metrics**: Vercel Analytics for function execution times; database query logging via Drizzle.  
+- **Health Checks**: Periodic HTTP pings to a `/api/health` endpoint, alerting on failures.  
+- **Backups & Migrations**:
+  - Nightly `pg_dump` backups stored in an off-site location.  
+  - Automated migrations run as part of the deployment pipeline.
 
-- **Logging**
-  - Structured logs (JSON) for all API requests and errors, shipped to a log management service like **Datadog** or **Logflare**.
-
-- **Health Checks**
-  - Define a `/health` endpoint that returns a 200 status if the service is up and the database is reachable.
-
-- **Maintenance Strategies**
-  - Automated migrations run on deploy to keep the database schema up to date.  
-  - Scheduled dependency audits and security scans (e.g., `npm audit`).
-  - Regular backups of the database (daily or weekly depending on usage).
+---
 
 ## 9. Conclusion and Overall Backend Summary
 
-The backend for **codeguide-starter** is built on Next.js API Routes and Node.js, paired with PostgreSQL for data and optional Redis for caching. It follows a clear layered architecture that keeps code easy to maintain and extend. With RESTful endpoints for authentication and data, secure practices like password hashing and HTTPS, and hosting on Vercel for scalability and global performance, this setup meets the project’s goals for a fast, secure, and developer-friendly foundation. Future enhancements—such as background job queues, advanced monitoring, or richer data models—can be added without disrupting the core structure.
+The Nexus CMMS backend is a self-contained, enterprise-ready system built for reliability, scale, and security. By using Next.js API Routes, PostgreSQL, and Drizzle ORM, we achieve:  
+
+- **Scalability**: Serverless functions and containerized databases grow with demand.  
+- **Maintainability**: TypeScript and a clear folder structure reduce bugs and speed up development.  
+- **Performance**: Edge caching and optimized queries deliver a fast user experience.  
+- **Security**: Robust authentication, RBAC, encryption, and auditing protect critical data.  
+
+Unique aspects include the dynamic form builder (JSON-based templates), automated jobcard PDF engine, and offline-capable PWA design—features that set Nexus apart as a modern, fully integrated CMMS solution.

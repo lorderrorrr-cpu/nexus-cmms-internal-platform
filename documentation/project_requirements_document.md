@@ -1,117 +1,98 @@
-# Project Requirements Document: codeguide-starter
+# Project Requirements Document (PRD)
 
----
+**Project Name:** Nexus CMMS Internal Platform
 
 ## 1. Project Overview
 
-The **codeguide-starter** project is a boilerplate web application that provides a ready-made foundation for any web project requiring secure user authentication and a post-login dashboard. It sets up the common building blocks—sign-up and sign-in pages, API routes to handle registration and login, and a simple dashboard interface driven by static data. By delivering this skeleton, it accelerates development time and ensures best practices are in place from day one.
+The Nexus CMMS (Computerized Maintenance Management System) platform is a full-stack web application designed to manage the entire lifecycle of IT and facility maintenance operations. It provides a unified experience for Administrators, Supervisors, Technicians, and Viewers to track locations, assets, work orders, checklists, and performance metrics in a self-contained, enterprise-ready system. By combining role-based access control, dynamic forms, real-time dashboards, and offline capabilities, Nexus CMMS solves the problem of disjointed maintenance processes and fragmented data spread across multiple tools.
 
-This starter kit is being built to solve the friction developers face when setting up repeated common tasks: credential handling, session management, page routing, and theming. Key objectives include: 1) delivering a fully working authentication flow (registration & login), 2) providing a gated dashboard area upon successful login, 3) establishing a clear, maintainable project structure using Next.js and TypeScript, and 4) demonstrating a clean theming approach with global and section-specific CSS. Success is measured by having an end-to-end login journey in under 200 lines of code and zero runtime type errors.
-
----
+This platform is being built to streamline preventive and corrective maintenance workflows, enforce compliance and audit trails, and give stakeholders clear visibility into service level agreements (SLAs), asset performance, and technician productivity. The key success criteria are: 1) reliable multi-role security, 2) seamless offline mobile form submission, 3) real-time analytics dashboards, and 4) automated jobcard PDF generation. Delivering these capabilities will reduce service delays, eliminate paper-based checklists, and ensure data integrity across 50,000+ locations and 500,000+ assets.
 
 ## 2. In-Scope vs. Out-of-Scope
 
 ### In-Scope (Version 1)
-- User registration (sign-up) form with validation
-- User login (sign-in) form with validation
-- Next.js API routes under `/api/auth/route.ts` handling:
-  - Credential validation
-  - Password hashing (e.g., bcrypt)
-  - Session creation or JWT issuance
-- Protected dashboard pages under `/dashboard`:
-  - `layout.tsx` wrapping dashboard content
-  - `page.tsx` rendering static data from `data.json`
-- Global application layout in `/app/layout.tsx`
-- Basic styling via `globals.css` and `dashboard/theme.css`
-- TypeScript strict mode enabled
+- User sign-up, sign-in, and Role-Based Access Control (Admin, Supervisor, Technician, Viewer)
+- Master Data Management: CRUD for Locations, Assets, Categories, Users, SLA Matrix
+- Dual-Track Ticketing Engine:
+  - Preventive Maintenance (PM) scheduling and auto-ticket generation
+  - Corrective Maintenance (CM) on-demand ticket creation
+  - Ticket lifecycle state machine from Open to Closed
+- Dynamic Form Builder:
+  - Drag-and-drop admin interface
+  - JSON-based form definitions with text, photo, GPS, and signature fields
+  - Runtime form renderer for Technicians
+- Jobcard PDF Generation Engine via server-side library (pdf-lib or Puppeteer)
+- Analytics Dashboards (Executive, Operational, Performance) with interactive charts and data tables
+- Mobile-First Progressive Web App (PWA) with service-worker caching and IndexedDB offline storage
+- Comprehensive audit trail for all critical actions (creation, updates, approvals)
+- Containerized deployment (Docker for PostgreSQL) and hosting on Vercel
 
-### Out-of-Scope (Later Phases)
-- Integration with a real database (PostgreSQL, MongoDB, etc.)
-- Advanced authentication flows (password reset, email verification, MFA)
-- Role-based access control (RBAC)
-- Multi-tenant or white-label theming
-- Unit, integration, or end-to-end testing suites
-- CI/CD pipeline and production deployment scripts
-
----
+### Out-of-Scope (Phase 1)
+- Native iOS or Android mobile apps (only PWA)
+- Third-party integrations (e.g., SMS/Email notifications, external APIs)
+- Predictive maintenance powered by machine learning
+- Multi-tenant or global deployment beyond single enterprise
+- Advanced geofencing or real-time GPS tracking beyond point capture
+- AI-driven form field suggestions or auto-completions
 
 ## 3. User Flow
 
-A new visitor lands on the root URL and sees a welcome page with options to **Sign Up** or **Sign In**. If they choose Sign Up, they fill in their email, password, and hit “Create Account.” The form submits to `/api/auth/route.ts`, which hashes the password, creates a new user session or token, and redirects them to the dashboard. If any input is invalid, an inline error message explains the issue (e.g., “Password too short”).
+An Administrator visits the Nexus CMMS URL, signs up with email/password, and is prompted to set up multi-factor authentication. After logging in, they land on the Executive Dashboard showing high-level KPIs: total open tickets, SLA compliance, and asset health. Using the left sidebar, the Admin navigates to Master Data Management, where they create Locations, Assets, and asset categories. They then open the Dynamic Form Builder to define a Preventive Maintenance checklist with fields for text notes, photo evidence, GPS capture, and signature.
 
-Once authenticated, the user is taken to the `/dashboard` route. Here they see a sidebar or header defined by `dashboard/layout.tsx`, and the main panel pulls in static data from `data.json`. They can log out (if that control is present), but otherwise their entire session is managed by server-side cookies or tokens. Returning users go directly to Sign In, submit credentials, and upon success they land back on `/dashboard`. Any unauthorized access to `/dashboard` redirects back to Sign In.
-
----
+A scheduled background job generates PM tickets according to the defined schedules. The Supervisor logs in to see a list of newly created tickets in their Operational Dashboard. They assign tickets to Technicians. A Technician accesses the PWA on a mobile device, even offline, and opens an assigned ticket. The dynamic form renders automatically; the Technician captures photos, fills text inputs, and signs. Upon reconnecting, the data syncs, and the ticket status moves to Pending Review. Finally, an Admin approves the submission, and the system triggers the Jobcard PDF Generation Engine. The completed jobcard becomes available for download or print.
 
 ## 4. Core Features
 
-- **Sign-Up Page (`/app/sign-up/page.tsx`)**: Form fields for email & password, client-side validation, POST to `/api/auth`.
-- **Sign-In Page (`/app/sign-in/page.tsx`)**: Form fields for email & password, client-side validation, POST to `/api/auth`.
-- **Authentication API (`/app/api/auth/route.ts`)**: Handles both registration and login based on HTTP method, integrates password hashing (bcrypt) and session or JWT logic.
-- **Global Layout (`/app/layout.tsx` + `globals.css`)**: Shared header, footer, and CSS resets across all pages.
-- **Dashboard Layout (`/app/dashboard/layout.tsx` + `dashboard/theme.css`)**: Sidebar or top nav for authenticated flows, section-specific styling.
-- **Dashboard Page (`/app/dashboard/page.tsx`)**: Reads `data.json`, renders it as cards or tables.
-- **Static Data Source (`/app/dashboard/data.json`)**: Example dataset to demo dynamic rendering.
-- **TypeScript Configuration**: `tsconfig.json` with strict mode and path aliases (if any).
-
----
+- **Authentication & RBAC**: Secure sign-up/sign-in and middleware-enforced role checks.
+- **Master Data Management**: CRUD interfaces for locations, assets, categories, users, SLA Matrix.
+- **Ticketing Engine**: Scheduled PM creation, on-demand CM tickets, state machine for lifecycle.
+- **Dynamic Form Builder**: Admin drag-and-drop interface, JSON schema storage, runtime renderer.
+- **Jobcard PDF Generation**: Server-side assembly of form data into printable PDFs.
+- **Analytics Dashboards**: Executive, Operational, and Performance views with interactive charts.
+- **Progressive Web App**: Offline data capture, service-worker caching, IndexedDB sync.
+- **Audit Trail**: Immutable logs of every critical action with timestamps and user info.
+- **Containerized Deployment**: Dockerized PostgreSQL and Next.js app, Vercel hosting.
+- **Data Tables & Filtering**: Reusable data-table components with export to Excel.
 
 ## 5. Tech Stack & Tools
 
-- **Framework**: Next.js (App Router) for file-based routing, SSR/SSG, and API routes.
-- **Language**: TypeScript for type safety.
-- **UI Library**: React 18 for component-based UI.
-- **Styling**: Plain CSS via `globals.css` (global reset) and `theme.css` (sectional styling). Can easily migrate to CSS Modules or Tailwind in the future.
-- **Backend**: Node.js runtime provided by Next.js API routes.
-- **Password Hashing**: bcrypt (npm package).
-- **Session/JWT**: NextAuth.js or custom JWT logic (to be decided in implementation).
-- **IDE & Dev Tools**: VS Code with ESLint, Prettier extensions. Optionally, Cursor.ai for AI-assisted coding.
-
----
+- **Frontend**: Next.js (App Router), React, TypeScript, Tailwind CSS
+- **UI Components**: Radix UI, Shadcn UI
+- **Backend**: Next.js API Routes (Node.js/TypeScript)
+- **Database**: PostgreSQL (containerized with Docker)
+- **ORM**: Drizzle ORM (type-safe schema definitions)
+- **Authentication**: better-auth (role middleware)
+- **PDF Generation**: pdf-lib or Puppeteer
+- **PWA**: Service Workers, IndexedDB
+- **Deployment**: Vercel for frontend and serverless APIs
+- **Code Quality**: Zod for validation, ESLint, Prettier
 
 ## 6. Non-Functional Requirements
 
-- **Performance**: Initial page load under 200 ms on a standard broadband connection. API responses under 300 ms.
-- **Security**:
-  - HTTPS only in production.
-  - Proper CORS, CSRF protection for API routes.
-  - Secure password storage (bcrypt with salt).
-  - No credentials or secrets checked into version control.
-- **Scalability**: Structure must support adding database integration, caching layers, and advanced auth flows without rewiring core app.
-- **Usability**: Forms should give real-time feedback on invalid input. Layout must be responsive (mobile > 320 px).
-- **Maintainability**: Code must adhere to TypeScript strict mode. Linting & formatting enforced by ESLint/Prettier.
-
----
+- **Performance**: API responses < 500ms under normal load; initial page load < 200ms (CDN enabled)
+- **Security**: OWASP Top 10 compliance; HTTPS everywhere; RBAC enforced on all endpoints
+- **Scalability**: Support up to 50k locations and 500k assets; horizontal scaling on Vercel
+- **Availability**: 99.9% uptime SLA; automated health checks
+- **Usability**: WCAG 2.1 AA accessibility; mobile-first responsive design
+- **Compliance**: Detailed audit logs; data retention policy configurable
 
 ## 7. Constraints & Assumptions
 
-- **No Database**: Dashboard uses only `data.json`; real database integration is deferred.
-- **Node Version**: Requires Node.js >= 14.
-- **Next.js Version**: Built on Next.js 13+ App Router.
-- **Authentication**: Assumes availability of bcrypt or NextAuth.js at implementation time.
-- **Hosting**: Targets serverless or Node.js-capable hosting (e.g., Vercel, Netlify).
-- **Browser Support**: Modern evergreen browsers; no IE11 support required.
-
----
+- PostgreSQL container must run locally or in a trusted network environment
+- Vercel serverless functions will handle API routes without cold start issues
+- Service workers and IndexedDB are supported in target browsers (Chrome, Firefox, Safari)
+- No external SMS/email provider available in Phase 1
+- Admin users will configure cron-style schedules for PM jobs in the backend code or database
 
 ## 8. Known Issues & Potential Pitfalls
 
-- **Static Data Limitation**: `data.json` is only for demo. A real API or database will be needed to avoid stale data.
-  *Mitigation*: Define a clear interface for data fetching so swapping to a live endpoint is trivial.
-
-- **Global CSS Conflicts**: Using global styles can lead to unintended overrides.
-  *Mitigation*: Plan to migrate to CSS Modules or utility-first CSS in Phase 2.
-
-- **API Route Ambiguity**: Single `/api/auth/route.ts` handling both sign-up and sign-in could get complex.
-  *Mitigation*: Clearly branch on HTTP method (`POST /register` vs. `POST /login`) or split into separate files.
-
-- **Lack of Testing**: No test suite means regressions can slip in.
-  *Mitigation*: Build a minimal Jest + React Testing Library setup in an early iteration.
-
-- **Error Handling Gaps**: Client and server must handle edge cases (network failures, malformed input).
-  *Mitigation*: Define a standard error response schema and show user-friendly messages.
+- **Offline Sync Conflicts**: Concurrent updates on the same ticket when offline may cause merge conflicts. _Mitigation:_ implement versioning and conflict-resolution strategies.
+- **PDF Generation Performance**: Large images in forms can slow PDF assembly. _Mitigation:_ compress images client-side before upload.
+- **API Rate Limits**: Vercel’s serverless concurrency limits could throttle spikes. _Mitigation:_ batch operations and optimize API calls.
+- **Data Migration Complexity**: Extending the Drizzle schema requires careful migration scripts. _Mitigation:_ use versioned SQL migrations and backups.
+- **PWA Storage Quotas**: Browsers impose limits on IndexedDB storage. _Mitigation:_ implement data pruning and warn users when storage is low.
+- **Role Matrix Ambiguity**: Overlapping permissions may lead to unauthorized access. _Mitigation:_ define a clear permission matrix and enforce it via middleware tests.
 
 ---
 
-This PRD should serve as the single source of truth for the AI model or any developer generating the next set of technical documents: Tech Stack Doc, Frontend Guidelines, Backend Structure, App Flow, File Structure, and IDE Rules. It contains all functional and non-functional requirements with no ambiguity, enabling seamless downstream development.
+This PRD provides a clear, unambiguous foundation for all subsequent technical documents, ensuring each feature, flow, and constraint is fully specified for the AI model and development teams.

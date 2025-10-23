@@ -1,116 +1,132 @@
-# Security Guidelines for codeguide-starter
+# Nexus CMMS Security Guideline Document
 
-This document defines mandatory security principles and implementation best practices tailored to the **codeguide-starter** repository. It aligns with Security-by-Design, Least Privilege, Defense-in-Depth, and other core security tenets. All sections reference specific areas of the codebase (e.g., `/app/api/auth/route.ts`, CSS files, environment configuration) to ensure practical guidance.
-
----
-
-## 1. Security by Design
-
-• Embed security from day one: review threat models whenever adding new features (e.g., new API routes, data fetching).
-• Apply “secure defaults” in Next.js configuration (`next.config.js`), enabling strict mode and disabling debug flags in production builds.
-• Maintain a security checklist in your PR template to confirm that each change has been reviewed against this guideline.
+## Executive Summary
+This document provides security requirements and best practices tailored to the Nexus CMMS platform—a Next.js/TypeScript/PostgreSQL application with a PWA mobile-offline feature. It aligns with core security principles (Security by Design, Least Privilege, Defense in Depth) and covers areas from authentication to DevOps.
 
 ---
 
-## 2. Authentication & Access Control
-
-### 2.1 Password Storage
-- Use **bcrypt** (or Argon2) with a per-user salt to hash passwords in `/app/api/auth/route.ts`.
-- Enforce a strong password policy on both client and server: minimum 12 characters, mixed case, numbers, and symbols.
-
-### 2.2 Session Management
-- Issue sessions via Secure, HttpOnly, SameSite=strict cookies. Do **not** expose tokens to JavaScript.
-- Implement absolute and idle timeouts. For example, invalidate sessions after 30 minutes of inactivity.
-- Protect against session fixation by regenerating session IDs after authentication.
-
-### 2.3 Brute-Force & Rate Limiting
-- Apply rate limiting at the API layer (e.g., using `express-rate-limit` or Next.js middleware) on `/api/auth` to throttle repeated login attempts.
-- Introduce exponential backoff or temporary lockout after N failed attempts.
-
-### 2.4 Role-Based Access Control (Future)
-- Define user roles in your database model (e.g., `role = 'user' | 'admin'`).
-- Enforce server-side authorization checks in every protected route (e.g., in `dashboard/layout.tsx` loader functions).
+## 1. Security Objectives
+- Protect user identities, credentials, and session data.  
+- Safeguard sensitive data at rest and in transit.  
+- Prevent common web and API attacks (injection, XSS, CSRF, etc.).  
+- Ensure robust authorization via Role-Based Access Control (RBAC).  
+- Maintain compliance, auditability, and resilience against threats.  
 
 ---
 
-## 3. Input Handling & Processing
-
-### 3.1 Validate & Sanitize All Inputs
-- On **client** (`sign-up/page.tsx`, `sign-in/page.tsx`): perform basic format checks (email regex, password length).
-- On **server** (`/app/api/auth/route.ts`): re-validate inputs with a schema validator (e.g., `zod`, `Joi`).
-- Reject or sanitize any unexpected fields to prevent injection attacks.
-
-### 3.2 Prevent Injection
-- If you introduce a database later, always use parameterized queries or an ORM (e.g., Prisma) rather than string concatenation.
-- Avoid dynamic `eval()` or template rendering with unsanitized user input.
-
-### 3.3 Safe Redirects
-- When redirecting after login or logout, validate the target against an allow-list to prevent open redirects.
+## 2. Core Security Principles
+- **Security by Design:** Integrate security from planning through deployment.  
+- **Least Privilege:** Grant minimal permissions for database roles, users, and service accounts.  
+- **Defense in Depth:** Layer controls (network, platform, application, data).  
+- **Fail Securely:** On error, reveal no sensitive details; default to deny access.  
+- **Secure Defaults:** Harden out-of-the-box settings (disable debug, enforce HTTPS).  
 
 ---
 
-## 4. Data Protection & Privacy
+## 3. Authentication & Access Control
+### 3.1 Robust Authentication
+- Enforce strong password policies (minimum length, complexity, ban common passwords).  
+- Use Argon2 or bcrypt with per-user salts for hashing.  
+- Integrate optional MFA (TOTP, SMS, or authenticator apps) for Admin/Supervisor roles.  
 
-### 4.1 Encryption & Secrets
-- Enforce HTTPS/TLS 1.2+ for all front-end ↔ back-end communications.
-- Never commit secrets—use environment variables and a secrets manager (e.g., AWS Secrets Manager, Vault).
+### 3.2 Session & Token Management
+- Prefer short-lived JWTs (RS256/ES256) with rotation and secure storage.  
+- Validate `iss`, `aud`, `exp`, and signature on every request.  
+- Use refresh tokens stored in secure, HttpOnly, Secure, SameSite=strict cookies.  
+- Implement absolute and idle session timeouts; provide explicit logout endpoints.  
+- Protect against session fixation by regenerating tokens on privilege changes.
 
-### 4.2 Sensitive Data Handling
-- Do ​not​ log raw passwords, tokens, or PII in server logs. Mask or redact any user identifiers.
-- If storing PII in `data.json` or a future database, classify it and apply data retention policies.
-
----
-
-## 5. API & Service Security
-
-### 5.1 HTTPS Enforcement
-- In production, redirect all HTTP traffic to HTTPS (e.g., via Vercel’s redirect rules or custom middleware).
-
-### 5.2 CORS
-- Configure `next.config.js` or API middleware to allow **only** your front-end origin (e.g., `https://your-domain.com`).
-
-### 5.3 API Versioning & Minimal Exposure
-- Version your API routes (e.g., `/api/v1/auth`) to handle future changes without breaking clients.
-- Return only necessary fields in JSON responses; avoid leaking internal server paths or stack traces.
+### 3.3 Role-Based Access Control (RBAC)
+- Define roles: Admin, Supervisor, Technician, Viewer; map to least privileges.  
+- Enforce authorization server-side via middleware on every API route.  
+- Store roles and permissions in a normalized `roles` and `user_roles` tables.
 
 ---
 
-## 6. Web Application Security Hygiene
-
-### 6.1 CSRF Protection
-- Use anti-CSRF tokens for any state-changing API calls. Integrate Next.js CSRF middleware or implement synchronizer tokens stored in cookies.
-
-### 6.2 Security Headers
-- In `next.config.js` (or a custom server), add these headers:
-  - `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`
-  - `X-Content-Type-Options: nosniff`
-  - `X-Frame-Options: DENY`
-  - `Referrer-Policy: no-referrer-when-downgrade`
-  - `Content-Security-Policy`: restrict script/style/src to self and trusted CDNs.
-
-### 6.3 Secure Cookies
-- Set `Secure`, `HttpOnly`, `SameSite=Strict` on all cookies. Avoid storing sensitive data in `localStorage`.
-
-### 6.4 Prevent XSS
-- Escape or encode all user-supplied data in React templates. Avoid `dangerouslySetInnerHTML` unless content is sanitized.
+## 4. Input Handling & Processing
+- **Server-Side Validation:** Use Zod or Joi to validate all API inputs, never rely on client checks alone.  
+- **Prevent Injection:** Use Drizzle ORM prepared statements; avoid raw SQL concatenation.  
+- **XSS Mitigation:** Contextual output encoding in React; sanitize rich text (e.g., DOMPurify).  
+- **Safe Redirects:** Maintain an allow-list for redirect targets.  
+- **Secure File Uploads:** Validate MIME type, extension, and content; store outside webroot; scan for malware; sanitize filenames to prevent path traversal.
 
 ---
 
-## 7. Infrastructure & Configuration Management
+## 5. Data Protection & Privacy
+### 5.1 Encryption
+- Enforce TLS 1.2+ with strong ciphers (ECDHE, AES-GCM).  
+- Enable database encryption at rest (e.g., AWS RDS encryption).  
 
-- Harden your hosting environment (e.g., Vercel/Netlify) by disabling unnecessary endpoints (GraphQL/GraphiQL playgrounds in production).
-- Rotate secrets and API keys regularly via your secrets manager.
-- Maintain minimal privileges: e.g., database accounts should only have read/write on required tables.
-- Keep Node.js, Next.js, and all system packages up to date.
+### 5.2 Secrets Management
+- Use a vault (HashiCorp Vault, AWS Secrets Manager) for DB credentials, JWT keys, API tokens.  
+- Avoid hardcoding or checking secrets into source control.
 
----
-
-## 8. Dependency Management
-
-- Commit and maintain `package-lock.json` to guarantee reproducible builds.
-- Integrate a vulnerability scanner (e.g., GitHub Dependabot, Snyk) to monitor and alert on CVEs in dependencies.
-- Trim unused packages; each added library increases the attack surface.
+### 5.3 PII Protection
+- Mask or redact PII in logs and error messages.  
+- Implement data retention policies to purge stale records per GDPR/CCPA.
 
 ---
 
-Adherence to these guidelines will ensure that **codeguide-starter** remains secure, maintainable, and resilient as it evolves. Regularly review and update this document to reflect new threats and best practices.
+## 6. API & Service Security
+- **Enforce HTTPS** on all endpoints; redirect HTTP to HTTPS.  
+- **Rate Limiting & Throttling:** Use middleware (e.g., rate-limiter-flexible) to limit brute-force and DoS.  
+- **CORS Policy:** Configure Next.js `cors` middleware to allow only trusted origins.  
+- **API Versioning:** Segment routes (e.g., `/api/v1/...`) to manage backward compatibility.  
+- **Minimal Data Exposure:** Return only required fields; avoid verbose error payloads.
+
+---
+
+## 7. Web Application Security Hygiene
+- **CSRF Protection:** Use anti-CSRF tokens (e.g., `@vercel/next-csrf`) for state-changing requests.  
+- **Security Headers:**  
+  - Content-Security-Policy (CSP) tailored to scripts, styles, and API origins.  
+  - Strict-Transport-Security with `max-age=31536000; includeSubDomains; preload`.  
+  - X-Frame-Options: DENY or SAMEORIGIN.  
+  - X-Content-Type-Options: nosniff.  
+  - Referrer-Policy: no-referrer-when-downgrade or strict-origin-when-cross-origin.  
+- **Secure Cookies:** `HttpOnly`, `Secure`, `SameSite=strict` for session and refresh cookies.  
+- **SRI (Subresource Integrity):** Add integrity hashes for CDN-loaded assets.
+
+---
+
+## 8. Infrastructure & Configuration Management
+- **Server Hardening:** Disable unused services; apply CIS Benchmarks for your OS and container host.  
+- **Avoid Default Credentials:** Rotate and audit all admin passwords.  
+- **Port Management:** Only expose required ports (e.g., 443).  
+- **TLS/SSL Configuration:** Disable TLS 1.0/1.1; disable weak ciphers.  
+- **File Permissions:** Restrict file system permissions (e.g., 644 for config files, 600 for secrets).
+
+---
+
+## 9. Dependency Management
+- Use `package-lock.json`/`yarn.lock`.  
+- Regularly run SCA tools (e.g., `npm audit`, Snyk, GitHub Dependabot) to detect CVEs.  
+- Keep dependencies up to date; remove unused libraries to reduce attack surface.
+
+---
+
+## 10. Mobile-First & PWA Security
+- **Service Worker Security:** Scope enforcement; validate responses before caching.  
+- **Client-Side Storage:** Encrypt sensitive caches in IndexedDB.  
+- **Offline Sync:** Use HTTPS and secure tokens when syncing queued requests.  
+- **Touch ID / Biometric:** If integrated, use WebAuthn/Web Crypto for device-bound credentials.
+
+---
+
+## 11. DevOps & CI/CD Security
+- **Pipeline Hardening:** Run static analysis (ESLint, security linters) and SAST/SCA in CI.  
+- **Secrets in CI:** Store tokens in encrypted environment variables or Vault; never echo them.  
+- **Automated Testing:** Include security test suites (dependency scans, API fuzzing).  
+- **Deployment Reviews:** Require approval gates for production pushes; enforce branch protection rules.
+
+---
+
+## 12. Monitoring, Logging & Incident Response
+- **Centralized Logging:** Use structured logs (JSON) piped to ELK/Datadog; redact PII.  
+- **Alerting:** Monitor for anomalous patterns (failed logins, rate-limit triggers).  
+- **Audit Trails:** Log all critical actions (ticket state changes, role assignments) with timestamps and user IDs.  
+- **Incident Playbook:** Define roles, communication plans, and response steps for breaches.
+
+---
+
+By adhering to these guidelines, the Nexus CMMS platform will achieve a robust security posture, protect sensitive data, and ensure compliance with industry standards and regulations. Regular reviews and updates to these controls are essential as the platform evolves and new threats emerge.

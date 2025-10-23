@@ -31,6 +31,30 @@ export const ticketStatusEnum = pgEnum("ticket_status", [
     "approved",
     "closed"
 ]);
+
+// Enhanced task status tracking
+export const taskStatusEnum = pgEnum("task_status", [
+    "pending",
+    "in_progress",
+    "completed",
+    "blocked",
+    "cancelled"
+]);
+
+export const taskPriorityEnum = pgEnum("task_priority", [
+    "critical",
+    "high",
+    "medium",
+    "low"
+]);
+
+export const taskCompletionStatusEnum = pgEnum("task_completion_status", [
+    "not_started",
+    "in_progress",
+    "waiting_validation",
+    "validated",
+    "failed"
+]);
 export const userRoleEnum = pgEnum("user_role", ["admin", "manager", "supervisor", "technician", "viewer"]);
 
 // Locations Table (TID-based)
@@ -401,5 +425,220 @@ export const pmSchedulesRelations = relations(pmSchedules, ({ one, many }) => ({
     preferredTechnician: one(userProfiles, {
         fields: [pmSchedules.preferredTechnicianId],
         references: [userProfiles.id],
+    }),
+}));
+
+// Enhanced Task Management System
+
+// Task Status Progress Tracking
+export const taskStatusProgress = pgTable("task_status_progress", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id").notNull().references(() => tickets.id, { onDelete: "cascade" }),
+    status: taskStatusEnum("status").notNull(),
+    previousStatus: taskStatusEnum("previous_status"),
+    completionPercentage: integer("completion_percentage").default(0),
+    milestone: varchar("milestone", { length: 255 }),
+    milestoneDescription: text("milestone_description"),
+    estimatedCompletionDate: timestamp("estimated_completion_date"),
+    actualCompletionDate: timestamp("actual_completion_date"),
+    notes: text("notes"),
+    metadata: jsonb("metadata"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: uuid("updated_by").references(() => user.id),
+});
+
+// Task Dependencies
+export const taskDependencies = pgTable("task_dependencies", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id").notNull().references(() => tickets.id, { onDelete: "cascade" }),
+    dependsOnTaskId: uuid("depends_on_task_id").notNull().references(() => tickets.id, { onDelete: "cascade" }),
+    dependencyType: varchar("dependency_type", { length: 50 }).notNull().default("finish_to_start"), // finish_to_start, start_to_start, finish_to_finish, start_to_finish
+    description: text("description"),
+    isActive: boolean("is_active").default(true),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    createdBy: uuid("created_by").references(() => user.id),
+});
+
+// Task Priority Management
+export const taskPriorities = pgTable("task_priorities", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id").notNull().references(() => tickets.id, { onDelete: "cascade" }),
+    priority: taskPriorityEnum("priority").notNull(),
+    previousPriority: taskPriorityEnum("previous_priority"),
+    priorityScore: integer("priority_score").default(0), // Numeric score for sorting (critical=100, high=75, medium=50, low=25)
+    reason: text("reason"), // Reason for priority assignment/change
+    escalationLevel: integer("escalation_level").default(0),
+    escalatedAt: timestamp("escalated_at"),
+    escalatedBy: uuid("escalated_by").references(() => user.id),
+    autoEscalationRule: varchar("auto_escalation_rule", { length: 255 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: uuid("updated_by").references(() => user.id),
+});
+
+// Task Completion Validation
+export const taskCompletionValidation = pgTable("task_completion_validation", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id").notNull().references(() => tickets.id, { onDelete: "cascade" }),
+    completionStatus: taskCompletionStatusEnum("completion_status").notNull().default("not_started"),
+    qualityGateChecklist: jsonb("quality_gate_checklist"), // Array of validation criteria
+    validationResults: jsonb("validation_results"), // Results of each validation criteria
+    validatorId: uuid("validator_id").references(() => userProfiles.id, { onDelete: "set null" }),
+    validationDate: timestamp("validation_date"),
+    validationNotes: text("validation_notes"),
+    rejectionReason: text("rejection_reason"),
+    retryCount: integer("retry_count").default(0),
+    maxRetries: integer("max_retries").default(3),
+    isAutoValidated: boolean("is_auto_validated").default(false),
+    autoValidationCriteria: jsonb("auto_validation_criteria"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    validatedBy: uuid("validated_by").references(() => user.id),
+});
+
+// Next Action Suggestions
+export const taskNextActions = pgTable("task_next_actions", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id").notNull().references(() => tickets.id, { onDelete: "cascade" }),
+    actionType: varchar("action_type", { length: 100 }).notNull(), // create_followup, notify_stakeholder, schedule_review, etc.
+    actionTitle: varchar("action_title", { length: 255 }).notNull(),
+    actionDescription: text("action_description"),
+    priority: taskPriorityEnum("priority").notNull().default("medium"),
+    suggestedBy: varchar("suggested_by", { length: 100 }).notNull(), // system, user, rule_engine
+    suggestionRule: varchar("suggestion_rule", { length: 255 }), // Rule that triggered this suggestion
+    targetUserId: uuid("target_user_id").references(() => userProfiles.id, { onDelete: "set null" }),
+    dueDate: timestamp("due_date"),
+    isCompleted: boolean("is_completed").default(false),
+    completedAt: timestamp("completed_at"),
+    completedBy: uuid("completed_by").references(() => user.id),
+    isAutoGenerated: boolean("is_auto_generated").default(true),
+    metadata: jsonb("metadata"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// Status Change Audit Log
+export const taskStatusAuditLog = pgTable("task_status_audit_log", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id").notNull().references(() => tickets.id, { onDelete: "cascade" }),
+    entityType: varchar("entity_type", { length: 50 }).notNull(), // task, dependency, priority, validation
+    entityId: uuid("entity_id").notNull(), // ID of the entity being changed
+    field: varchar("field", { length: 100 }).notNull(), // status, priority, etc.
+    oldValue: text("old_value"),
+    newValue: text("new_value"),
+    changeReason: text("change_reason"),
+    changeType: varchar("change_type", { length: 50 }).notNull(), // manual, automatic, escalation, validation
+    userId: uuid("user_id").references(() => user.id),
+    ipAddress: varchar("ip_address", { length: 45 }),
+    userAgent: text("user_agent"),
+    timestamp: timestamp("timestamp").defaultNow().notNull(),
+    metadata: jsonb("metadata"),
+});
+
+// Task Milestones
+export const taskMilestones = pgTable("task_milestones", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id").notNull().references(() => tickets.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 255 }).notNull(),
+    description: text("description"),
+    targetDate: timestamp("target_date").notNull(),
+    actualDate: timestamp("actual_date"),
+    status: taskCompletionStatusEnum("status").notNull().default("not_started"),
+    completionPercentage: integer("completion_percentage").default(0),
+    deliverables: jsonb("deliverables"), // Array of expected deliverables
+    isCritical: boolean("is_critical").default(false),
+    sequence: integer("sequence").default(1), // Order in workflow
+    dependencies: jsonb("dependencies"), // Array of milestone IDs that must be completed first
+    completedBy: uuid("completed_by").references(() => user.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+    updatedBy: uuid("updated_by").references(() => user.id),
+});
+
+// Enhanced Relations for Task Management
+export const taskStatusProgressRelations = relations(taskStatusProgress, ({ one }) => ({
+    task: one(tickets, {
+        fields: [taskStatusProgress.taskId],
+        references: [tickets.id],
+    }),
+    updatedByUser: one(user, {
+        fields: [taskStatusProgress.updatedBy],
+        references: [user.id],
+    }),
+}));
+
+export const taskDependenciesRelations = relations(taskDependencies, ({ one }) => ({
+    task: one(tickets, {
+        fields: [taskDependencies.taskId],
+        references: [tickets.id],
+    }),
+    dependsOnTask: one(tickets, {
+        fields: [taskDependencies.dependsOnTaskId],
+        references: [tickets.id],
+    }),
+    createdByUser: one(user, {
+        fields: [taskDependencies.createdBy],
+        references: [user.id],
+    }),
+}));
+
+export const taskPrioritiesRelations = relations(taskPriorities, ({ one }) => ({
+    task: one(tickets, {
+        fields: [taskPriorities.taskId],
+        references: [tickets.id],
+    }),
+    updatedByUser: one(user, {
+        fields: [taskPriorities.updatedBy],
+        references: [user.id],
+    }),
+    escalatedByUser: one(user, {
+        fields: [taskPriorities.escalatedBy],
+        references: [user.id],
+    }),
+}));
+
+export const taskCompletionValidationRelations = relations(taskCompletionValidation, ({ one }) => ({
+    task: one(tickets, {
+        fields: [taskCompletionValidation.taskId],
+        references: [tickets.id],
+    }),
+    validator: one(userProfiles, {
+        fields: [taskCompletionValidation.validatorId],
+        references: [userProfiles.id],
+    }),
+    validatedByUser: one(user, {
+        fields: [taskCompletionValidation.validatedBy],
+        references: [user.id],
+    }),
+}));
+
+export const taskNextActionsRelations = relations(taskNextActions, ({ one }) => ({
+    task: one(tickets, {
+        fields: [taskNextActions.taskId],
+        references: [tickets.id],
+    }),
+    targetUser: one(userProfiles, {
+        fields: [taskNextActions.targetUserId],
+        references: [userProfiles.id],
+    }),
+    completedByUser: one(user, {
+        fields: [taskNextActions.completedBy],
+        references: [user.id],
+    }),
+}));
+
+export const taskMilestonesRelations = relations(taskMilestones, ({ one }) => ({
+    task: one(tickets, {
+        fields: [taskMilestones.taskId],
+        references: [tickets.id],
+    }),
+    completedByUser: one(user, {
+        fields: [taskMilestones.completedBy],
+        references: [user.id],
+    }),
+    updatedByUser: one(user, {
+        fields: [taskMilestones.updatedBy],
+        references: [user.id],
     }),
 }));
